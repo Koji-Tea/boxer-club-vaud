@@ -40,6 +40,7 @@ const COLS={
   convs:{},dmsgs:{},// messages privés (convs/{a_b}/msgs)
   lus:{},glus:{},   // accusés de lecture du tchat général (lus/{uid}) et des groupes (groupes/{id}/lus/{uid})
   notifs:{},
+  idees:{},         // boîte à idées
   users:{},
   prives:{},        // e-mail et téléphone : la personne et le comité seulement
   cotisations:{},   // un document par compte : {paye:{"2026":true},date:{"2026":"2026-03-01"}}
@@ -174,6 +175,11 @@ function demoData(){
       {id:"demo4",pseudo:"Mandy",prenom:"Mandy",chien:"",chiens:[],role:"caissier"},
       {id:"demo3",pseudo:"Bella22",prenom:"Marc",chien:"Bella",chiens:[{nom:"Bella",sexe:"F",naissance:"2025-06-20",race:"Labrador",remarque:"Chiot, pas encore stérilisée."}],role:"attente"},
     ],
+    idees:[
+      {uid:"demo2",pseudo:"Nala",titre:"Un cours de pistage le dimanche matin",texte:"Plusieurs d’entre nous aimeraient essayer le pistage. Une fois par mois, le dimanche, ce serait top !",cat:"cours",statut:"etude",likes:{demo1:true,local:true},at:new Date(Date.now()-3*864e5).toISOString(),reponse:"Bonne idée ! On cherche un·e moniteur·rice formé·e, on en reparle à la séance de janvier.",repPar:"Mandy"},
+      {uid:"demo1",pseudo:"Rocky_et_moi",titre:"Une fontaine à eau pour les chiens",texte:"En été, un point d’eau près du terrain éviterait de porter des bidons.",cat:"cabane",statut:"nouvelle",likes:{demo2:true},at:new Date(Date.now()-864e5).toISOString()},
+      {uid:"demo2",pseudo:"Nala",titre:"Raclette de Noël à la cabane",texte:"Avec les chiens, bien sûr 🎄",cat:"evenements",statut:"realisee",likes:{demo1:true,demo4:true,local:true},at:new Date(Date.now()-40*864e5).toISOString()},
+    ],
     cotisations:[{id:"demo2",paye:{[an]:true},date:{[an]:d(-40)}}],
     prives:[{id:"demo1",email:"julien@exemple.ch",tel:"079 000 00 01"},{id:"demo2",email:"sophie@exemple.ch",tel:"079 000 00 02"},{id:"demo4",email:"tresorier@boxerclubvaud.ch"}],
     groupes:[{nom:"Balades du dimanche",desc:"Pour organiser les balades entre membres.",membres:["demo1","demo2"],uid:"local",prive:false},
@@ -273,6 +279,7 @@ function listenMembers(){
   sub("users",DB.collection("users"));
   sub("inscriptions",DB.collection("inscriptions"));
   sub("galeries",DB.collection("galeries"));
+  sub("idees",DB.collection("idees"));
   sub("messages",DB.collection("messages").orderBy("at","desc").limit(200));
   sub("lus",DB.collection("lus"));
   // Groupes : on écoute aussi le fil des groupes rejoints, pour signaler les nouveaux messages.
@@ -576,7 +583,11 @@ const seDesinscrire=c=>del("inscriptions",insId(c.id,ME.uid));
 /* ---------- Tchat ---------- */
 /* Un message contient un texte, ou un message vocal ({blob,dur,mime} : voir js/vocal.js). */
 const PEND=new Set(); // messages pas encore arrivés sur le serveur (petite horloge au lieu des coches)
-async function sendMessage(t){return addAt("messages","messages/",{id:uid(),uid:ME.uid,pseudo:ME.pseudo||"",at:new Date().toISOString()},t)}
+async function sendMessage(t){
+  const o={id:uid(),uid:ME.uid,pseudo:ME.pseudo||"",at:new Date().toISOString()},ok=await addAt("messages","messages/",o,t);
+  if(ok)envoyerPush(membresValides(),{titre:"Tchat : "+(ME.pseudo||"nouveau message"),texte:apercuMsg(o),url:"#tchat",tag:"t-general",cat:"tchat",qui:ME.pseudo,groupe:"Tchat du club"});
+  return ok;
+}
 
 
 /* ---------- Écriture dans une sous-collection (groupes, conversations) ---------- */
@@ -631,7 +642,11 @@ async function rejoindreGroupe(g,on){
     try{const F=firebase.firestore.FieldValue;await DB.doc("groupes/"+g.id).update({membres:on?F.arrayUnion(ME.uid):F.arrayRemove(ME.uid)})}catch(e){S.groupes.set(g.id,g);changed();dbErr(e)}
   }else saveLocal();
 }
-const sendGroupe=(gid,t)=>addAt("gmsgs",`groupes/${gid}/msgs/`,{id:uid(),g:gid,uid:ME.uid,pseudo:ME.pseudo||"",at:new Date().toISOString()},t);
+async function sendGroupe(gid,t){
+  const o={id:uid(),g:gid,uid:ME.uid,pseudo:ME.pseudo||"",at:new Date().toISOString()},ok=await addAt("gmsgs",`groupes/${gid}/msgs/`,o,t),g=get("groupes",gid);
+  if(ok&&g)envoyerPush(g.membres||[],{titre:g.nom+" : "+(ME.pseudo||"nouveau message"),texte:apercuMsg(o),url:"#tchat/"+gid,tag:"t-"+gid,cat:"groupe",qui:ME.pseudo,groupe:g.nom});
+  return ok;
+}
 // Supprimer un message (tchat, groupe ou privé) : le son d'un message vocal part avec.
 const delMsg=x=>{delVocal(x);return delAt(msgCol(x),msgPath(x),x.id)};
 const delGroupeMsg=delMsg;
@@ -692,6 +707,7 @@ async function sendDM(to,t){
     catch(e){PEND.delete(msg.id);S.dmsgs.delete(msg.id);delVocal(msg);if(old.p)S.convs.set(cid,old);else S.convs.delete(cid);changed();dbErr(e);return false}
   }else saveLocal();
   PEND.delete(msg.id);changed();
+  envoyerPush([to],{titre:"Message de "+(ME.pseudo||"un membre"),texte:apercuMsg(msg),url:"#boite/m/"+ME.uid,tag:"dm-"+cid,cat:"prive",groupe:"Message de "+(ME.pseudo||"un membre")});
   return true;
 }
 async function lireConv(cid){
@@ -709,7 +725,7 @@ const nbNonLus=()=>!isMember()?0:mesNotifs().filter(n=>!n.lu).length+all("convs"
 async function notifier(to,titre,texte,lien){
   if(!to||!ME)return;
   const o={id:uid(),to,from:ME.uid,titre:String(titre).slice(0,150),texte:String(texte||"").slice(0,300),lien:lien||"",at:new Date().toISOString(),lu:false};
-  if(MODE==="cloud"){try{await DB.doc("notifs/"+o.id).set(o)}catch(e){console.warn("notif",e.code)}}
+  if(MODE==="cloud"){try{await DB.doc("notifs/"+o.id).set(o);envoyerPush([to],{titre:o.titre,texte:o.texte,url:o.lien||"#boite/notifs",tag:"n-"+o.id,cat:"notif"})}catch(e){console.warn("notif",e.code)}}
   else{S.notifs.set(o.id,o);saveLocal();changed()}
 }
 async function lireNotif(n){

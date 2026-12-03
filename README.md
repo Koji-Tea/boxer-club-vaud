@@ -20,6 +20,7 @@ C’est une application web installable (PWA) : on l’ouvre dans le navigateur,
 | Soutenir | Twint, devenir membre (QR code d’adhésion), vêtements du club, Boxer en détresse, bénévolat, réseaux | Tout le monde |
 | Réglages | Valider les nouveaux comptes, donner les rôles, QR code d’adhésion, montant de la cotisation, textes de l’app | Comité |
 | Mon compte | Pseudo, photo, téléphone, adhésion BCV / BCS, cotisation, fiches de ses chiens (ou se relier à un chien déjà inscrit par un autre maître), rappels | La personne |
+| Boîte à idées | Déposer une idée (titre, texte, thème), soutenir celles des autres d’un 💡, filtres par statut et thème. Le comité répond, donne un statut (à l’étude, retenue, réalisée…) et exporte toutes les idées en fiche (impression / PDF, page à garder, tableur CSV) | Membres validés ; réponses et export : comité |
 | Messages (enveloppe en haut) | Messages privés entre membres et notifications de l’app (note de frais à payer, payée…) | Membres validés |
 
 ## Comptes et rôles
@@ -63,7 +64,21 @@ Les droits sont vérifiés par la base elle-même (`firestore.rules`), pas seule
 
 - **« Ajouter à mon agenda »** sur chaque cours : le cours arrive dans l’agenda du téléphone avec une alarme. C’est le rappel le plus sûr, même app fermée.
 - **Notifications de l’app** (Mon compte › Rappels) : l’app prévient 30 min à 24 h avant chaque cours où l’on est inscrit, quand elle est ouverte ou en arrière-plan. Sur iPhone, il faut d’abord installer l’app sur l’écran d’accueil.
-- Pour des notifications envoyées même quand l’app est complètement fermée, il faudrait ajouter Firebase Cloud Messaging et une petite fonction serveur (offre Blaze de Firebase, payante à l’usage mais quasi gratuite pour un club). Possible dans un second temps.
+- Les messages (tchat, groupes, messages privés) et les notifications de l’app arrivent, eux, même app fermée : voir ci-dessous.
+
+## Notifications push (même app fermée, comme WhatsApp)
+
+- Chaque membre active les notifications dans **Mon compte › Notifications** (ou avec le bandeau proposé dans le tchat). Il choisit ce qui le prévient : tchat général, groupes, messages privés, notifications de l’app. On les coupe dans l’app, ou dans les réglages du téléphone comme pour toute app (son, écran verrouillé, désactivation).
+- Plusieurs messages d’une même conversation s’empilent dans une seule notification. Toucher la notification ouvre l’app au bon endroit. Une notification disparaît dès que le message est lu dans l’app.
+- Sur iPhone (iOS 16.4 ou plus récent), il faut avoir installé l’app sur l’écran d’accueil et l’ouvrir depuis son icône.
+- **Le relais.** Une app web ne peut pas réveiller un téléphone toute seule : il faut un petit serveur qui signe l’envoi avec une clé secrète. Sans payer l’offre Blaze de Firebase, ce serveur est un **Cloudflare Worker gratuit** (`push/worker.js`, 100 000 appels par jour offerts). Il ne garde aucune donnée : il lit les abonnements `push/{uid}` dans Firestore avec le jeton de connexion de la personne qui écrit, donc les règles de la base s’appliquent (seuls les membres validés peuvent envoyer).
+- **Installation (une fois, sur un ordinateur)** : le guide est aussi dans l’app, Réglages › Notifications push.
+  1. Créer un compte gratuit sur dash.cloudflare.com.
+  2. Workers & Pages › Create › Worker « Hello World », le nommer `bcv-push`, Deploy.
+  3. Edit code : remplacer tout par le contenu de `push/worker.js` (bouton « Copier le code du relais » dans Réglages), Deploy.
+  4. Ouvrir l’adresse du Worker : la page donne une clé. Settings › Variables and Secrets › Add, type Secret, nom `VAPID`, valeur = la clé, Deploy. Recharger l’adresse : elle répond `"ok":true`.
+  5. Dans l’app, Réglages › Notifications push : coller l’adresse du Worker, Enregistrer. Puis Mon compte › Activer les notifications › M’envoyer un test.
+- Changer la clé `VAPID` plus tard oblige chaque téléphone à se réabonner : l’app le fait toute seule à la prochaine ouverture.
 
 ## Mode essai
 
@@ -99,12 +114,15 @@ firestore.rules       règles d'accès de la base (à garder d'accord avec js/do
 js/outils.js          petits outils, icônes, fenêtres et formulaires
 js/donnees.js         rôles, contenu de départ, stockage Firebase / essai, comptes, inscriptions, tchat
 js/rappels.js         rappels avant les cours (agenda .ics et notifications)
+js/push.js            notifications push : abonnement de l'appareil, préférences, envoi par le relais
+push/worker.js        le relais des notifications push (Cloudflare Worker gratuit, voir plus haut)
 js/vues/vitrine.js    accueil, plan d'accès, soutenir, urgences, comité & adhérents
 js/vues/cours.js      agenda des cours et moniteurs
 js/vues/chiots.js     portées, chiots et élevages
 js/vues/wiki.js       questions / réponses
 js/vues/membres.js    tchat et groupes, mon compte, réglages
 js/vues/messages.js   messages privés et notifications (enveloppe)
+js/vues/idees.js      boîte à idées et export en fiche
 js/vues/compta.js     comptabilité et notes de frais (comité)
 js/vues/cabane.js     gestion de la cabane (comité)
 js/app.js             navigation et démarrage
@@ -119,5 +137,6 @@ python3 -m http.server 8765 &
 npx firebase emulators:exec --project demo-bcv --only firestore,auth "node tools/test-e2e.js"
 npx firebase emulators:exec --project demo-bcv --only firestore,auth "node tools/test-vocal.js"   # messages vocaux et coches (micro simulé)
 npx firebase emulators:exec --project demo-bcv --only firestore,auth "node tools/test-chiens.js"  # chiens partagés entre plusieurs maîtres, fusion des doublons
+npx firebase emulators:exec --project demo-bcv --only firestore,auth "node tools/test-idees-push.js"  # boîte à idées, et notifications push à travers le vrai relais
 ```
 Le test crée des comptes, vérifie le premier administrateur, la validation, le tchat, les inscriptions, les portées et que chaque rôle est bien limité.
