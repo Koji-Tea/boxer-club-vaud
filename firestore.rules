@@ -222,6 +222,39 @@ service cloud.firestore {
       allow delete: if signedIn() && resource.data.to == me();
     }
 
+    // Boîte à idées : chaque membre dépose ses idées et soutient celles des autres (likes.{uid}, seulement le sien).
+    // Le comité répond et change le statut ; l'auteur·rice modifie son idée tant qu'elle est « nouvelle ».
+    match /idees/{id} {
+      function ideeOk(d) {
+        return d.titre is string && d.titre.size() > 0 && d.titre.size() <= 120 && texteOk(d.texte)
+          && d.cat is string && d.cat.size() <= 20;
+      }
+      function soutien() {
+        let avant = resource.data.get('likes', {});
+        let apres = request.resource.data.get('likes', {});
+        return keys().hasOnly(['likes']) && apres.diff(avant).affectedKeys().hasOnly([me()])
+          && (!(me() in apres) || apres[me()] == true);
+      }
+      allow read: if member();
+      allow create: if member() && mine() && ideeOk(request.resource.data) && request.resource.data.statut == 'nouvelle'
+        && request.resource.data.get('likes', {}).size() == 0 && request.resource.data.get('reponse', '') == ''
+        && request.resource.data.pseudo == get(userPath(me())).data.pseudo;
+      allow update: if (member() && soutien())
+        || (comite() && keys().hasOnly(['statut', 'reponse', 'repPar', 'repAt'])
+            && request.resource.data.statut in ['nouvelle', 'etude', 'retenue', 'realisee', 'non']
+            && request.resource.data.get('reponse', '').size() <= 2000)
+        || (member() && wasMine() && mine() && resource.data.statut == 'nouvelle' && request.resource.data.statut == 'nouvelle'
+            && keys().hasOnly(['titre', 'texte', 'cat', 'modifie']) && ideeOk(request.resource.data));
+      allow delete: if member() && (wasMine() || comite());
+    }
+    // Abonnements aux notifications push (un document par compte : ses appareils et les catégories coupées).
+    // Le relais (push/worker.js) les lit avec le jeton de la personne qui envoie : seuls les membres validés envoient.
+    match /push/{u} {
+      allow get: if member();
+      allow write: if signedIn() && me() == u && request.resource.data.keys().hasOnly(['abos', 'muet']);
+      allow delete: if signedIn() && me() == u;
+    }
+
     // ----- Comité : comptabilité et cabane -----
     match /compta/{an}      { allow read: if comite(); allow write: if comptaEdit(); }
     match /ecritures/{id}   { allow read: if comite(); allow write: if comptaEdit(); }

@@ -3,7 +3,7 @@
    Chaque écran est déclaré dans VIEWS (fichiers js/vues/*.js) : {t:titre, i:icône, r(main):affichage}. */
 // [route, libellé, icône, visible pour…] : la comptabilité, la cabane et les réglages ne s'affichent qu'au comité.
 const NAV=[
-  ["accueil","Accueil","home"],["agenda","Agenda des cours","cal"],["club","Comité & adhérents","club"],["tchat","Tchat des membres","chat"],["galerie","Galerie photo","camera"],
+  ["accueil","Accueil","home"],["agenda","Agenda des cours","cal"],["club","Comité & adhérents","club"],["tchat","Tchat des membres","chat"],["galerie","Galerie photo","camera"],["idees","Boîte à idées","bulb"],
   ["moniteurs","Moniteurs","coach"],["chiots","Chiots & portées","paw"],["compta","Comptabilité","coins",()=>isComite()],["cabane","Gestion cabane","cabin",()=>isComite()],
   ["wiki","Wiki du boxer","book"],["urgences","Contacts d’urgence","sos"],["acces","Plan d’accès","map"],["soutenir","Soutenir le club","heart"],
   ["reglages","Réglages","shield",()=>isComite()],
@@ -73,7 +73,7 @@ function bindInstall(root){
 window.addEventListener("appinstalled",()=>{ls("bcv-install-ok","1");render()});
 
 /* ---------- Affichage ---------- */
-function render(){planNotifs();soignerChiens();
+function render(){planNotifs();soignerChiens();if(ME&&MODE==="cloud"&&isMember())initPush();
   if(MODE==="loading")return;
   const v=VIEWS[ROUTE];
   document.title=(ROUTE==="accueil"?"":v.t+" – ")+"Boxer Club Vaud";
@@ -108,7 +108,8 @@ if("serviceWorker" in navigator&&location.protocol==="https:"&&window.top===wind
 /* ---------- Notifications du téléphone pour les nouveaux messages ----------
    Quand l'app est ouverte ou en arrière-plan, chaque nouveau message (tchat, groupe, message privé, enveloppe)
    s'affiche dans les notifications du téléphone. Une notification disparaît dès que le message est lu,
-   et la pastille de l'icône donne le nombre de non-lus. (App complètement fermée : il faudrait le forfait Blaze.) */
+   et la pastille de l'icône donne le nombre de non-lus. App fermée : ce sont les notifications push (js/push.js) qui prennent le relais ;
+   sur un appareil abonné, on ne double donc pas la notification. */
 function nonLusSysteme(){
   const out=new Map();if(!ME||!isMember())return out;
   const dernier=l=>l.filter(x=>x.uid!==ME.uid).sort((a,b)=>String(b.at).localeCompare(a.at))[0];
@@ -125,9 +126,10 @@ async function majNotifsSysteme(){
   try{if(navigator.setAppBadge){n?navigator.setAppBadge(tchatNonLus()+nbNonLus()).catch(()=>{}):navigator.clearAppBadge().catch(()=>{})}}catch(e){}
   const r=navigator.serviceWorker&&await navigator.serviceWorker.getRegistration().catch(()=>null);
   if(r){ // On retire les notifications des messages lus (et les anciennes sans étiquette de message).
-    (await r.getNotifications().catch(()=>[])).forEach(x=>{if(!cur.has(x.tag)&&!/^Bientôt/.test(x.title||""))x.close()})}
+    // Une notification push toute fraîche attend que son message arrive dans l'app (moins d'une minute) avant d'être retirée.
+    (await r.getNotifications().catch(()=>[])).forEach(x=>{if(!cur.has(x.tag)&&x.tag!=="test"&&!/^Bientôt/.test(x.title||"")&&Date.now()-((x.data&&x.data.t)||0)>60e3)x.close()})}
   const prev=NOTIF_VU;NOTIF_VU=new Map([...cur].map(([k,v])=>[k,v.at]));
-  if(!prev||!r||!document.hidden||!notifSupported()||Notification.permission!=="granted")return; // au démarrage : pas de rafale
+  if(!prev||!r||!document.hidden||!notifSupported()||Notification.permission!=="granted"||pushActif())return; // au démarrage : pas de rafale
   for(const[k,v]of cur)if(prev.get(k)!==v.at)
     r.showNotification(v.t,{body:String(v.b||"").slice(0,160),tag:k,renotify:true,icon:"icon-192.png",badge:"img/favicon.png",data:{url:v.u}}).catch(()=>{});
 }

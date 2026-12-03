@@ -182,6 +182,7 @@ VIEWS.compte={t:"Mon compte",r(){
     <div class="row between wrap"><h2 class="h">Mes chiens</h2><span class="row wrap"><button class="btn sm" id="addDog">${ico("plus")} Ajouter un chien</button>${isMember()?`<button class="btn sm ghost" id="linkDog">${ico("paw")} Chien déjà inscrit</button>`:""}</span></div>
     ${chiensDe(ME).length?`<div class="dogs edit">${chiensDe(ME).map(monChienHTML).join("")}</div>`
       :`<p class="muted">Présente ton compagnon : nom, sexe, âge, photo… Si ton chien a déjà été inscrit par un autre de ses maîtres (conjoint·e, famille), choisis « Chien déjà inscrit » pour partager sa fiche.</p>`}
+    ${isMember()?notifsCompteHTML():""}
     <h2 class="h">Rappels avant les cours</h2>
     <div class="card">
       ${perm==="unsupported"?`<p class="small">Ce navigateur ne gère pas les notifications.${isIOS()?" Sur iPhone, installe d’abord l’app sur l’écran d’accueil (bouton Partager › Sur l’écran d’accueil).":""}</p>`
@@ -230,6 +231,7 @@ VIEWS.compte={t:"Mon compte",r(){
     editSheet("Modifier "+d.nom,DOG_FIELDS,{...d,id:"x"},{save:v=>{const l=[...ME.chiens];l[i]={...v,id:d.id||chienId(),...(d.remplace?{remplace:d.remplace}:{})};return saveDogs(l)},
       remove:async()=>{if(autres.length&&!(await confirmBox(`${d.nom} est aussi le chien de ${autres.map(u=>u.pseudo).join(", ")}. Sa fiche disparaîtra aussi de leur profil.`,"Supprimer quand même")))return;closeSheet();await sans()}})});
   b("askN",async()=>{await askNotif();render()});
+  bindNotifsCompte(m);
   const on=$("#rOn",m);if(on)on.onchange=()=>ls(RAPPEL_KEY+"-on",on.checked?"1":"0");
   $("#rDel",m).onchange=e=>{ls(RAPPEL_KEY,e.target.value);toast("Rappel enregistré")};
   $$("[data-role]",m).forEach(x=>x.onclick=()=>demoRole(x.dataset.role));
@@ -321,6 +323,7 @@ VIEWS.reglages={t:"Réglages",r(){
     <h2 class="h">QR code de paiement de l’adhésion</h2>
     <div class="card row wrap qr-set">${qrSrc()?`<img class="qr-prev" alt="QR code de paiement" src="${qrSrc()}">`:`<span class="small muted grow">Pas encore de QR code. Ajoute l’image du QR code de paiement : un bouton « Payer mon adhésion » apparaît alors en haut de la liste des adhérents, dans Mon compte et dans Soutenir.</span>`}
       <label class="btn sm">${ico("qr")} ${CFG.qrAdhesion?"Remplacer":"Ajouter"} l’image<input type="file" accept="image/*" hidden id="qrIn"></label>${CFG.qrAdhesion?`<button class="btn sm ghost" id="qrDel">Retirer</button>`:""}</div>
+    ${MODE==="cloud"?pushReglagesHTML():""}
     <h2 class="h">Textes de l’app</h2>
     <form id="cfgForm" class="form card">
       <div class="f"><label for="cAnn">Annonce en haut de l’accueil (vide = aucune)</label><textarea id="cAnn" rows="2" placeholder="Ex. : pas de cours samedi 12, fête de la cabane !">${esc(CFG.annonce)}</textarea></div>
@@ -346,5 +349,62 @@ VIEWS.reglages={t:"Réglages",r(){
   const s=$("#seed",m);if(s)s.onclick=async()=>{s.disabled=true;await importSeed();toast("Contenu importé")};
   // QR code : image gardée nette (1000 px), enregistrée avec les réglages du club.
   $("#qrIn",m).onchange=async e=>{const f=e.target.files[0];if(!f)return;try{await putCfg({qrAdhesion:await shrinkImage(f,1000,.92)});toast("QR code enregistré");rerender()}catch(x){toast("Image illisible","bad")}};
+  bindPushReglages(m);
   const qd=$("#qrDel",m);if(qd)qd.onclick=async()=>{if(await confirmBox("Retirer le QR code de paiement ?","Retirer")){await putCfg({qrAdhesion:""});rerender()}};
 }};
+
+/* ---------- Mon compte : notifications sur ce téléphone (push, même app fermée) ---------- */
+function notifsCompteHTML(){
+  const perm=notifSupported()?Notification.permission:"unsupported";
+  let c;
+  if(!pushPossible())c=isIOS()&&!standalone()
+    ?`<p>Sur iPhone, les notifications marchent depuis l’app installée : touche <b>Partager</b> › <b>Sur l’écran d’accueil</b>, puis ouvre l’app depuis son icône et reviens ici.</p>`
+    :`<p class="small">Ce navigateur ne gère pas les notifications push. Essaie avec Chrome (Android, ordinateur) ou Safari (iPhone, app installée).</p>`;
+  else if(MODE==="cloud"&&!CFG.pushUrl)c=`<p class="small">Les notifications app fermée ne sont pas encore branchées par le comité. En attendant, tu es prévenu·e quand l’app est ouverte ou en arrière-plan.</p>
+    ${perm==="default"?`<button class="btn primary sm" id="pushOn">${ico("bell")} Autoriser les notifications</button>`:""}`;
+  else if(perm==="denied")c=`<p>${ico("bell")} Les notifications sont <b>bloquées</b> sur ce téléphone. Pour les réactiver : réglages du téléphone › Notifications › ${isIOS()?"Boxer Club":"Chrome (ou Boxer Club)"} › Autoriser.</p>`;
+  else if(pushActif())c=`<p class="push-ok">${ico("check")} <b>Activées sur ce téléphone</b>, même quand l’app est fermée.</p>
+    <p class="small muted">Me prévenir pour :</p>
+    ${PUSH_CATS.map(([k,l])=>`<label class="chk"><input type="checkbox" data-pushcat="${k}"${MON_PUSH.muet[k]?"":" checked"}> ${esc(l)}</label>`).join("")}
+    <div class="row wrap"><button class="btn sm" id="pushTest">${ico("send")} M’envoyer un test</button><button class="btn sm ghost" id="pushOff">Couper sur ce téléphone</button></div>`;
+  else c=`<p>Reçois une notification comme sur WhatsApp, <b>même quand l’app est fermée</b> : messages du tchat, des groupes, messages privés, agenda…</p>
+    <button class="btn primary sm" id="pushOn">${ico("bell")} Activer les notifications</button>`;
+  return`<h2 class="h">Notifications</h2><div class="card">${c}
+    <p class="small muted">Comme pour toute app, tu peux aussi les couper, changer le son ou les cacher de l’écran verrouillé dans les réglages du téléphone (Réglages › Notifications).</p></div>`;
+}
+function bindNotifsCompte(m){
+  const b=(id,f)=>{const e=$("#"+id,m);if(e)e.onclick=f};
+  b("pushOn",async()=>{if(pushPret())await activerPush();else await Notification.requestPermission();rerender()});
+  b("pushOff",async()=>{await desactiverPush();rerender()});
+  b("pushTest",testerPush);
+  $$("[data-pushcat]",m).forEach(x=>x.onchange=()=>setPushMuet(x.dataset.pushcat,!x.checked));
+}
+
+/* ---------- Réglages : relais des notifications push (Cloudflare Worker, voir push/worker.js et README) ---------- */
+function pushReglagesHTML(){
+  return`<h2 class="h">Notifications push (app fermée)</h2>
+    <div class="card"><p class="small">${CFG.pushUrl?`Relais branché : les membres reçoivent les notifications même app fermée. <span id="pushEtat" class="muted">Vérification…</span>`
+      :"Pour que les notifications arrivent même quand l’app est fermée (comme WhatsApp), il faut un petit relais gratuit chez Cloudflare. À faire une seule fois, sur un ordinateur :"}</p>
+    <details${CFG.pushUrl?"":" open"}><summary>Installer le relais (10 minutes, gratuit, sans carte bancaire)</summary><ol class="steps small">
+      <li>Crée un compte gratuit sur <a href="https://dash.cloudflare.com/sign-up" target="_blank" rel="noopener">dash.cloudflare.com</a>.</li>
+      <li>Menu <b>Workers & Pages</b> › <b>Create</b> (Créer) › Worker <b>Hello World</b>. Nomme-le <b>bcv-push</b> puis <b>Deploy</b> (Déployer).</li>
+      <li><b>Modifier le code</b> : efface tout, colle le code du relais (bouton ci-dessous), puis <b>Déployer</b>.</li>
+      <li>Ouvre l’adresse du Worker (https://bcv-push….workers.dev) : la page donne une <b>clé</b>. Dans Cloudflare : <b>Paramètres</b> › <b>Variables et secrets</b> › <b>Ajouter</b>, type <b>Secret</b>, nom <b>VAPID</b>, valeur = la clé › <b>Déployer</b>.</li>
+      <li>Colle l’adresse du Worker ci-dessous et enregistre. Puis, dans Mon compte, <b>Activer les notifications</b> et <b>M’envoyer un test</b>.</li></ol>
+      <button class="btn sm" id="pushCode">${ico("file")} Copier le code du relais</button></details>
+    <form class="row wrap" id="pushForm"><input class="grow" id="pushUrl" type="url" placeholder="https://bcv-push.mon-compte.workers.dev" value="${esc(CFG.pushUrl||"")}">
+      <button class="btn primary sm">Enregistrer</button></form></div>`;
+}
+function bindPushReglages(m){
+  const f=$("#pushForm",m);if(!f)return;
+  f.onsubmit=async e=>{e.preventDefault();const u=$("#pushUrl",m).value.trim().replace(/\/+$/,"");
+    if(u&&!/^https:\/\/[^/\s]+/.test(u)){toast("L’adresse doit commencer par https://","bad");return}
+    if(u){try{const j=await(await fetch(u,{cache:"no-store"})).json();if(!j.cle){toast("Le relais répond, mais sans clé : ajoute le secret VAPID dans Cloudflare.","bad");return}}
+      catch(x){toast("Ce relais ne répond pas : vérifie l’adresse et que le code est bien déployé.","bad");return}}
+    await putCfg({pushUrl:u});toast(u?"Relais enregistré 🐾 Active maintenant les notifications dans Mon compte.":"Relais retiré");rerender()};
+  const c=$("#pushCode",m);if(c)c.onclick=async()=>{
+    try{const t=await(await fetch("push/worker.js",{cache:"no-store"})).text();await navigator.clipboard.writeText(t);toast("Code copié : colle-le dans l’éditeur de Cloudflare.")}
+    catch(x){window.open("push/worker.js","_blank")}};
+  const st=$("#pushEtat",m);if(st&&CFG.pushUrl)fetch(CFG.pushUrl,{cache:"no-store"}).then(r=>r.json()).then(j=>{st.textContent=j.cle?"✔ Le relais répond.":"⚠ Le relais n’a pas de clé VAPID.";})
+    .catch(()=>{st.textContent="⚠ Le relais ne répond pas.";});
+}
