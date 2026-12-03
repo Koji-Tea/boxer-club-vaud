@@ -2,7 +2,8 @@
 /* Comptabilité du club, visible seulement par le comité.
    Résumé de l'exercice, cotisations, recettes et dépenses, factures, notes de frais, archives par année.
    Modifier : admin, président·e, caissier·ère. Notes de frais : chaque membre du comité en crée. */
-let COMPTA_AN=ls("bcv-compta-an")||exoDe(new Date().toISOString());
+// On ouvre toujours sur l'exercice en cours : un exercice passé gardé en mémoire cachait les nouvelles écritures.
+let COMPTA_AN=exoDe(today());
 const COMPTES={club:"Club Boxer Vaud",cabane:"Compte Cabane",caisse:"Petite caisse"};
 const CAT_REC=["Cours","Dons","Manifestations","Vente vêtements","Location cabane","Subventions","Autres recettes"];
 const CAT_DEP=["Cabane","Matériel","Assurances","Cotisation Boxer Club Suisse","Manifestations","Frais bancaires","Administration","Autres dépenses"];
@@ -29,6 +30,32 @@ function bilan(an){
   const rec=cot+autresRec,dep=ecDep+faPay+noPay;
   return{ec,fa,no,nbCot,cot,autresRec,ecDep,faPay,noPay,rec,dep,res:rec-dep};
 }
+/* ---------- Soldes des comptes ----------
+   Le solde d'un compte = dernier relevé saisi (montant à une date) + tout l'argent entré ou sorti depuis :
+   écritures, factures et notes de frais payées, cotisations (versées sur le compte du club). */
+function mouvements(){
+  const l=[],n=o=>Number(o.montant)||0;
+  all("ecritures").forEach(o=>l.push({compte:o.compte||"club",date:o.date,m:o.sens==="depense"?-n(o):n(o),at:o.createdAt}));
+  all("factures").filter(o=>o.payee).forEach(o=>l.push({compte:o.compte||"club",date:o.payeeLe||o.date,m:-n(o),at:o.updatedAt}));
+  all("notes").filter(o=>o.payee).forEach(o=>l.push({compte:o.compte||"club",date:o.payeeLe||o.date,m:-n(o),at:o.updatedAt}));
+  all("cotisations").forEach(c=>Object.keys(c.paye||{}).filter(a=>c.paye[a]).forEach(a=>l.push({compte:"club",date:(c.date||{})[a]||debutAn(a),m:montantAn(a),at:c.updatedAt})));
+  return l;
+}
+// Solde d'un compte au soir de la date lim. Un mouvement du jour même du relevé n'est compté que s'il a été saisi après le relevé.
+function soldeAu(compte,lim=today(),mv=mouvements()){
+  const vide=v=>v==null||v==="";
+  const r=all("compta").filter(e=>e.majLe&&!vide(e[compte])&&e.majLe<=lim).sort((a,b)=>(a.majLe+(a.releveAt||"")).localeCompare(b.majLe+(b.releveAt||""))).pop();
+  const apres=mv.filter(x=>x.compte===compte&&x.date&&x.date<=lim&&(!r||x.date>r.majLe||(x.date===r.majLe&&r.releveAt&&String(x.at||"")>r.releveAt)));
+  const delta=apres.reduce((a,x)=>a+x.m,0);
+  return{solde:(r?Number(r[compte])||0:0)+delta,releve:r||null,delta,n:apres.length,connu:!!r||apres.length>0};
+}
+const limAn=an=>an===anneeCotis()||finAn(an)>today()?today():finAn(an);
+const soldes=(an=COMPTA_AN)=>{const mv=mouvements(),lim=limAn(an);return Object.fromEntries(Object.keys(COMPTES).map(k=>[k,soldeAu(k,lim,mv)]))};
+// Stock / inventaire : valeur saisie pour l'exercice, sinon celle du dernier inventaire précédent.
+function stockDe(an=COMPTA_AN){
+  const l=all("compta").filter(e=>e.stock!=null&&e.stock!==""&&e.id<=an).sort((a,b)=>a.id.localeCompare(b.id));
+  const e=l.pop();return e?{montant:Number(e.stock)||0,le:e.stockLe||"",note:e.stockNote||"",an:e.id}:null;
+}
 const signe=(n,sens)=>`<b class="${sens==="depense"?"neg":"pos"}">${sens==="depense"?"− ":"+ "}${chf(n)}</b>`;
 
 VIEWS.compta={t:"Comptabilité",r(){
@@ -43,17 +70,23 @@ VIEWS.compta={t:"Comptabilité",r(){
     ${{resume:resumeHTML,cotisations:cotisationsHTML,ecritures:ecrituresHTML,factures:facturesHTML,notes:notesHTML}[tab]()}`;
 },bind(m){
   if(!isComite())return;
-  const sel=$("#cAn",m);sel.onchange=()=>{COMPTA_AN=sel.value;ls("bcv-compta-an",COMPTA_AN);rerender()};
+  const sel=$("#cAn",m);sel.onchange=()=>{COMPTA_AN=sel.value;rerender()};
   const b=(id,f)=>{const e=$("#"+id,m);if(e)e.onclick=f};
   // Résumé
-  b("soldes",()=>{const o=exo();editSheet("Soldes des comptes au "+fmtDayY(today()),[
+  b("soldes",()=>{const o=exo(),so=soldes(),r2=x=>Math.round(x*100)/100;editSheet("Relevé des comptes",[
       {k:"club",l:"Compte « Club Boxer Vaud » (CHF)",t:"number",half:true},{k:"cabane",l:"Compte « Cabane » (CHF)",t:"number",half:true},{k:"caisse",l:"Petite caisse (espèces, CHF)",t:"number",half:true},
-      {k:"majLe",l:"Montants relevés le",t:"date",d:today()},{k:"notes",l:"Remarques",t:"textarea",rows:2}],
-    {...o,majLe:today()},{save:v=>put("compta",{...o,...v,id:COMPTA_AN})})});
+      {k:"majLe",l:"Montants relevés le",t:"date",d:today(),req:true,half:true},{k:"notes",l:"Remarques",t:"textarea",rows:2}],
+    {...o,club:so.club.connu?r2(so.club.solde):o.club,cabane:so.cabane.connu?r2(so.cabane.solde):o.cabane,caisse:so.caisse.connu?r2(so.caisse.solde):o.caisse,majLe:today()},
+    {save:v=>{const an=exoDe(v.majLe)||COMPTA_AN;return put("compta",{...exo(an),club:v.club,cabane:v.cabane,caisse:v.caisse,majLe:v.majLe,notes:v.notes,releveAt:new Date().toISOString(),id:an})}})});
+  b("stock",()=>{const s=stockDe(),o=exo();editSheet("Stock / inventaire",[
+      {k:"stock",l:"Valeur du stock (CHF)",t:"number",min:0,req:true,half:true},{k:"stockLe",l:"Inventaire fait le",t:"date",req:true,half:true},
+      {k:"stockNote",l:"Détail (facultatif)",t:"textarea",rows:3,ph:"Vêtements du club, nourriture, boissons de la cabane…"}],
+    {stock:o.stock!=null&&o.stock!==""?o.stock:s?s.montant:"",stockLe:o.stockLe||today(),stockNote:o.stockNote!=null?o.stockNote:s?s.note:""},
+    {save:v=>put("compta",{...exo(),id:COMPTA_AN,stock:Math.abs(Number(v.stock)||0),stockLe:v.stockLe,stockNote:v.stockNote||""}).then(()=>toast("Stock enregistré : "+chf(v.stock)))})});
   b("csv",()=>exportCSV(COMPTA_AN));
   b("clore",()=>clotureFiscale(COMPTA_AN));b("clore2",()=>clotureFiscale(COMPTA_AN));
   b("rouvrir",()=>put("compta",{...exo(),id:COMPTA_AN,cloture:false}));
-  $$("[data-arch]",m).forEach(x=>x.onclick=()=>{COMPTA_AN=x.dataset.arch;ls("bcv-compta-an",COMPTA_AN);rerender()});
+  $$("[data-arch]",m).forEach(x=>x.onclick=()=>{COMPTA_AN=x.dataset.arch;rerender()});
   // Cotisations
   b("montantCot",()=>editSheet("Montant de la cotisation",[{k:"cotisation",l:"Cotisation annuelle Boxer Club Vaud (CHF)",t:"number",min:0,req:true}],{cotisation:montantCotis()},{save:v=>putCfg({cotisation:Number(v.cotisation)||0})}));
   bindCotis(m);
@@ -78,14 +111,16 @@ function resumeHTML(){
   const o=exo(),bl=bilan(COMPTA_AN);
   const fa=all("factures").filter(f=>!f.payee),no=all("notes").filter(n=>!n.payee);
   const line=(l,v,cls="")=>`<div class="kv ${cls}"><span>${l}</span><div>${v}</div></div>`;
-  const total=(Number(o.club)||0)+(Number(o.cabane)||0)+(Number(o.caisse)||0);
-  return`<div class="stats">
-      <div class="card stat"><span class="small muted">${COMPTES.club}</span><b>${o.club!=null?chf(o.club):"—"}</b></div>
-      <div class="card stat"><span class="small muted">${COMPTES.cabane}</span><b>${o.cabane!=null?chf(o.cabane):"—"}</b></div>
-      <div class="card stat"><span class="small muted">${COMPTES.caisse}</span><b>${o.caisse!=null?chf(o.caisse):"—"}</b></div>
-      <div class="card stat soft"><span class="small muted">Total disponible</span><b>${o.club!=null||o.cabane!=null||o.caisse!=null?chf(total):"—"}</b></div></div>
-    <p class="small muted">${o.majLe?"Montants relevés le "+esc(fmtDayY(o.majLe)):"Montants des comptes pas encore saisis pour "+labelAn(COMPTA_AN)+"."}${o.notes?" · "+esc(o.notes):""}</p>
-    ${peutModif()?`<div class="row wrap"><button class="btn sm" id="soldes">${ico("edit")} Saisir les soldes des comptes</button></div>`:""}
+  const so=soldes(),st=stockDe(),lim=limAn(COMPTA_AN);
+  const connu=Object.values(so).some(x=>x.connu),total=Object.values(so).reduce((a,x)=>a+x.solde,0);
+  const carte=k=>{const x=so[k];return`<div class="card stat"><span class="small muted">${COMPTES[k]}</span><b class="${x.solde<0?"neg":""}">${x.connu?chf(x.solde):"—"}</b>
+      ${x.releve?`<span class="small muted">Relevé du ${esc(fmtDayY(x.releve.majLe))} : ${chf(x.releve[k])}${x.n?`<br>${x.delta<0?"− ":"+ "}${chf(Math.abs(x.delta))} depuis (${x.n} mouvement${x.n>1?"s":""})`:""}</span>`:x.connu?`<span class="small muted">Sans relevé de départ : ${x.n} mouvement${x.n>1?"s":""}</span>`:""}</div>`};
+  return`<div class="stats">${Object.keys(COMPTES).map(carte).join("")}
+      <div class="card stat soft"><span class="small muted">Total disponible</span><b>${connu?chf(total):"—"}</b>${st?`<span class="small muted">Avec le stock : ${chf(total+st.montant)}</span>`:""}</div>
+      <div class="card stat"><span class="small muted">Stock / inventaire</span><b>${st?chf(st.montant):"—"}</b><span class="small muted">${st?`Inventaire du ${esc(fmtDayY(st.le))}${st.an!==COMPTA_AN?" (exercice "+labelAn(st.an)+")":""}`:"Pas encore saisi"}</span></div></div>
+    <p class="small muted">Soldes ${lim===today()?"à ce jour":"au "+esc(fmtDayY(lim))} : le dernier relevé des comptes, plus les écritures, les factures et notes de frais payées et les cotisations enregistrées depuis.${o.notes?" · "+esc(o.notes):""}</p>
+    ${peutModif()?`<div class="row wrap"><button class="btn sm" id="soldes">${ico("edit")} Relevé des comptes</button><button class="btn sm" id="stock">${ico("coins")} Stock / inventaire</button></div>`:""}
+    ${st&&st.note?`<p class="small"><b>Stock :</b> ${esc(st.note)}</p>`:""}
     <h2 class="h">Exercice ${labelAn(COMPTA_AN)}</h2>
     <div class="card">
       ${line("Cotisations membres",`${bl.nbCot} × ${chf(montantAn(COMPTA_AN))} = <b class="pos">${chf(bl.cot)}</b>`)}
@@ -125,16 +160,19 @@ function editEcriture(o){
     {k:"libelle",l:"Libellé",req:true,ph:"Vente de vêtements, assurance RC…"},
     {k:"cat",l:"Catégorie",t:"select",o:[...CAT_REC.map(c=>[c,"Recette · "+c]),...CAT_DEP.map(c=>[c,"Dépense · "+c])]},
     {k:"fichiers",l:"Justificatifs",t:"files"},{k:"remarque",l:"Remarque",t:"textarea",rows:2}],o,{wide:true,
-    save:v=>put("ecritures",{...o,...v,montant:Math.abs(Number(v.montant)||0),annee:exoDe(v.date)}),
+    save:async v=>{await put("ecritures",{...o,...v,montant:Math.abs(Number(v.montant)||0),annee:exoDe(v.date)});
+      // Une écriture datée dans un autre exercice : on bascule sur cet exercice pour la voir.
+      if(exoDe(v.date)!==COMPTA_AN){COMPTA_AN=exoDe(v.date);toast("Écriture enregistrée dans l’exercice "+labelAn(COMPTA_AN));rerender()}},
     remove:o.id&&(()=>{del("ecritures",o.id);supprimerFichiers(o.fichiers)})});
 }
 function ecrituresHTML(){
   const f=ls("bcv-compta-filt")||"tous";
   const l=all("ecritures").filter(o=>anDe(o)===COMPTA_AN&&(f==="tous"||o.compte===f)).sort((a,b)=>String(b.date).localeCompare(a.date));
   const rec=somme(l.filter(o=>o.sens==="recette")),dep=somme(l.filter(o=>o.sens==="depense"));
+  const so=f!=="tous"&&COMPTES[f]?soldeAu(f,limAn(COMPTA_AN)):null;
   return`<div class="row between wrap"><div class="seg">${[["tous","Tous les comptes"],...Object.entries(COMPTES)].map(([k,n])=>`<button data-filt="${k}" class="${f===k?"on":""}">${n}</button>`).join("")}</div>
       ${peutModif()?addBtn("addEc","Nouvelle écriture"):""}</div>
-    <p class="small">Recettes <b class="pos">${chf(rec)}</b> · Dépenses <b class="neg">${chf(dep)}</b> · Solde <b>${chf(rec-dep)}</b></p>
+    <p class="small">Recettes <b class="pos">${chf(rec)}</b> · Dépenses <b class="neg">${chf(dep)}</b> · Différence de l’exercice <b>${chf(rec-dep)}</b>${so&&so.connu?` · Solde du compte <b>${chf(so.solde)}</b>`:""}</p>
     ${l.length?`<div class="list">${l.map(o=>`<div class="card row ec" data-ec="${esc(o.id)}">
       <span class="when"><b>${esc(fmtDayY(o.date).split(" ").slice(0,2).join(" "))}</b></span>
       <span class="grow"><b>${esc(o.libelle)}</b><br><span class="small muted">${[o.cat,COMPTES[o.compte]].filter(Boolean).map(esc).join(" · ")}</span>${fichiersHTML(o.fichiers)}</span>${signe(o.montant,o.sens)}</div>`).join("")}</div>`
@@ -181,10 +219,11 @@ function editNote(o){
     {k:"date",l:"Date de la dépense",t:"date",req:true,half:true},{k:"montant",l:"Montant (CHF)",t:"number",min:0,req:true,half:true},
     {k:"fichiers",l:"Tickets et quittances",t:"files",h:"Prends une photo de chaque ticket : il est joint à la note."},
     {k:"iban",l:"Rembourser sur (IBAN ou Twint, facultatif)",ph:"CH.. ou 079…"},
+    ...(isComptaEdit()?[{k:"compte",l:"Remboursée depuis le compte",t:"select",o:Object.entries(COMPTES)}]:[]),
     {k:"remarque",l:"Remarque",t:"textarea",rows:2}],o,{wide:true,
     save:async v=>{
       const neuf=!o.id;
-      const n=await put("notes",{...o,...v,montant:Math.abs(Number(v.montant)||0),annee:exoDe(v.date),uid:o.uid||ME.uid,pseudo:o.pseudo||ME.pseudo||"",payee:!!o.payee});
+      const n=await put("notes",{...o,...v,compte:v.compte||o.compte||"club",montant:Math.abs(Number(v.montant)||0),annee:exoDe(v.date),uid:o.uid||ME.uid,pseudo:o.pseudo||ME.pseudo||"",payee:!!o.payee});
       if(neuf){
         // Le/la caissier·ère est prévenu·e de chaque nouvelle demande (à défaut le/la président·e, puis l'admin).
         const dest=comptesRole("caissier","president","admin").filter(u=>u.id!==ME.uid);
@@ -229,7 +268,8 @@ async function clotureFiscale(an){
 Cotisations : ${bl.nbCot} × ${chf(montantAn(an))} = ${chf(bl.cot)}
 Total des recettes : ${chf(bl.rec)}
 Total des dépenses : ${chf(bl.dep)}
-Résultat : ${chf(bl.res)}
+Résultat : ${chf(bl.res)}${stockDe(an)?`
+Stock / inventaire : ${chf(stockDe(an).montant)}`:""}
 Clôturé le ${fmtDayY(today())} par ${ME.pseudo||""}.`;
     await put("docscomite",{type:"Clôture comptable",date:today(),annee:exoDe(today()),titre:"Clôture fiscale "+L,remarque:txt,fichiers,uid:ME.uid});
     await put("compta",{...exo(an),id:an,cloture:true,cotisation:montantAn(an),bilan:{recettes:bl.rec,depenses:bl.dep,resultat:bl.res},clotureLe:today(),cloturePar:ME.pseudo||""});
@@ -247,5 +287,7 @@ function csvTexte(an){
   all("factures").filter(o=>anDe(o)===an).forEach(o=>rows.push(["Facture",o.date,o.fournisseur+(o.objet?" – "+o.objet:""),"",COMPTES[o.compte]||"","",n(o.montant),o.payee?"Payée le "+o.payeeLe:"À payer"]));
   all("notes").filter(o=>anDe(o)===an).forEach(o=>rows.push(["Note de frais",o.date,o.motif+" ("+o.pseudo+")","Notes de frais","","",n(o.montant),o.payee?"Payée le "+o.payeeLe:"À payer"]));
   const e=exo(an);rows.push([]);rows.push(["Solde",e.majLe||"",COMPTES.club,"","",e.club!=null?n(e.club):""]);rows.push(["Solde",e.majLe||"",COMPTES.cabane,"","",e.cabane!=null?n(e.cabane):""]);rows.push(["Solde",e.majLe||"",COMPTES.caisse,"","",e.caisse!=null?n(e.caisse):""]);
+  const so=soldes(an),lim=limAn(an);Object.keys(COMPTES).forEach(k=>so[k].connu&&rows.push(["Solde calculé",lim,COMPTES[k],"","",n(so[k].solde)]));
+  const st=stockDe(an);if(st)rows.push(["Stock / inventaire",st.le,st.note,"","",n(st.montant)]);
   return rows.map(r=>r.map(q).join(";")).join("\r\n");
 }
