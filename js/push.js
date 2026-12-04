@@ -86,8 +86,11 @@ async function testerPush(){
     const r=await fetch(CFG.pushUrl,{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+jeton},
       body:JSON.stringify({to:[ME.uid],titre:"Boxer Club Vaud 🐾",texte:"Les notifications marchent ! Ferme l’app : elles arriveront quand même.",url:"#compte",tag:"test"})});
     const j=await r.json().catch(()=>({}));
-    if(!r.ok||!j.ok)toast("Le relais répond : "+(j.err||r.status),"bad");
-    else toast(j.envoyes?`Notification envoyée à ${j.envoyes} appareil${j.envoyes>1?"s":""}.`:"Aucun appareil abonné : active d’abord les notifications sur ce téléphone.",j.envoyes?"":"bad");
+    if(r.status===403)toast("La base refuse la lecture des abonnements : republie les règles Firestore (Console Firebase › Firestore › Règles › Publier).","bad");
+    else if(!r.ok||!j.ok)toast("Le relais répond : "+(j.err||r.status),"bad");
+    else if(j.envoyes)toast(`Notification envoyée à ${j.envoyes} appareil${j.envoyes>1?"s":""} : elle arrive dans quelques secondes.`);
+    else if(pushActif())toast("Le service de notifications du téléphone a refusé l’envoi. Touche « Couper sur ce téléphone », puis « Activer les notifications », et réessaie.","bad");
+    else toast("Aucun appareil abonné : active d’abord les notifications sur ce téléphone.","bad");
   }catch(e){toast("Relais injoignable : vérifie son adresse.","bad")}
 }
 const membresValides=()=>all("users").filter(u=>MEMBERS.includes(u.role)).map(u=>u.id);

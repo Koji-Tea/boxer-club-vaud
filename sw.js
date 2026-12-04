@@ -1,6 +1,6 @@
 // Garde l'application disponible hors connexion (les données passent par le cache de Firestore).
 // Changer le numéro de version à chaque mise en ligne pour forcer la mise à jour sur les téléphones.
-const C="bcv-v42";
+const C="bcv-v43";
 const FILES=["./","index.html","css/app.css","firebase-config.js","manifest.webmanifest","icon-192.png","icon-512.png","icon-maskable-512.png","apple-touch-icon.png","favicon.ico",
   "img/logo-noir.png","img/logo-blanc.png","img/favicon.png","img/qr-adhesion.png",
   "js/outils.js","js/donnees.js","js/rappels.js","js/vocal.js","js/push.js","js/vues/vitrine.js","js/vues/cours.js","js/vues/chiots.js","js/vues/wiki.js","js/vues/membres.js","js/vues/messages.js","js/vues/compta.js","js/vues/cabane.js","js/vues/galerie.js","js/vues/idees.js","js/app.js",
@@ -20,7 +20,8 @@ self.addEventListener("push",e=>{
   let d={};try{d=e.data?e.data.json():{}}catch(x){d={texte:e.data&&e.data.text()}}
   const ios=/iphone|ipad|ipod|macintosh/i.test(self.navigator.userAgent)&&!/chrome|android/i.test(self.navigator.userAgent);
   e.waitUntil(self.clients.matchAll({type:"window",includeUncontrolled:true}).then(async l=>{
-    if(!ios&&l.some(c=>c.visibilityState==="visible"&&c.focused))return;
+    // Le test (Mon compte) s'affiche toujours : on le lance justement avec l'app ouverte.
+    if(!ios&&d.tag!=="test"&&l.some(c=>c.visibilityState==="visible"&&c.focused))return;
     // Plusieurs messages de la même conversation : une seule notification qui les empile (les 5 derniers), comme WhatsApp.
     const ligne=(d.qui?d.qui+" : ":"")+(d.texte||"");
     const old=d.tag?(await self.registration.getNotifications({tag:d.tag}))[0]:null;
