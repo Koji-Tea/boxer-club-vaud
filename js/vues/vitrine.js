@@ -277,7 +277,7 @@ function bindChiens(m){
     choisirChien("Fusionner "+a.c.nom+" avec…",{nom:a.c.nom,intro:`Choisis l’autre fiche du même chien (celle-ci est tenue par ${esc(a.t.pseudo)}).`,
       exclure:d=>cleChien(d.t.id,d.c)===cleChien(a.t.id,a.c)||(!peutFusionner(a)&&!peutFusionner(d)),onPick:d=>fusionChiens(a,d)})});
 }
-function userSheet(u){
+function userSheet(u,retour){
   if(!u)return;
   const com=isComite(),p=com?priveDe(u.id):{},an=anneeCotis(),dt=cotisDate(u.id);
   const kv=(l,v)=>`<div class="kv"><span>${l}</span><div>${v||"—"}</div></div>`;
@@ -285,8 +285,10 @@ function userSheet(u){
     ${isMember()&&u.id!==ME.uid&&MEMBERS.includes(u.role)?`<div class="row"><a class="btn primary" href="#boite/m/${esc(u.id)}">${ico("mail")} Envoyer un message</a></div>`:""}
     ${com?`<div class="card soft">${kv("E-mail",mailLink(p.email))}${kv("Téléphone",telLink(p.tel))}${kv("Adhésion",[u.bcv?"Boxer Club Vaud":"",u.bcs?"Boxer Club Suisse":""].filter(Boolean).join(" · "))}
       ${kv("Cotisation "+an,cotisPayee(u.id)?"Payée"+(dt?" le "+esc(fmtDayY(dt)):""):"Pas encore payée")}<p class="small muted">Visible seulement par le comité.</p></div>`:""}
-    ${chiensDe(u).filter(d=>!d.perdu).length?`<h3>Ses chiens</h3>${dogsHTML(chiensDe(u).filter(d=>!d.perdu),u.id)}`:`<p class="muted">Aucun chien renseigné.</p>`}`);
+    ${chiensDe(u).filter(d=>!d.perdu).length?`<h3>Ses chiens</h3>${dogsHTML(chiensDe(u).filter(d=>!d.perdu),u.id)}`:`<p class="muted">Aucun chien renseigné.</p>`}
+    ${retour?`<div class="row"><button class="btn ghost" id="backU">‹ ${esc(retour[0])}</button></div>`:""}`);
   bindFichiers(s);
+  if(retour)$("#backU",s).onclick=retour[1];
 }
 // Vaccins du chien : visibles par ses maîtres et le comité ; le carnet joint, par son ou sa titulaire et le comité.
 function vaccinHTML(c,uid,maitres){

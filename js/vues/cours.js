@@ -96,12 +96,13 @@ function coursSheet(c){
     ${c.description?`<p>${rich(c.description)}</p>`:""}
     ${m?`<a class="card row person sm" href="#moniteurs/${esc(m.id)}">${avatar(m.nom,m.photo)}<span class="grow"><b>${esc(m.nom)}</b><br><span class="small">${esc(m.titre||"Moniteur·rice")}</span></span>›</a>`:""}
     <div class="row wrap">${action}${!passed&&!c.annule?`<button class="btn" id="ics">${ico("cal")} Ajouter à mon agenda</button>`:""}${canEditCours(c)?`<button class="btn ghost" id="editC">${ico("edit")} Modifier</button>`:""}</div>
-    ${isMember()?`<h3>Inscrit·es (${ins.length}${c.places?"/"+c.places:""})</h3>${ins.length?`<div class="chips">${ins.map(i=>`<span class="chip">${esc(i.pseudo)}${i.chien?" · 🐾 "+esc(i.chien):""}${canEditCours(c)&&i.uid!==ME.uid?` <button class="x" data-unins="${esc(i.id)}" aria-label="Retirer">×</button>`:""}</span>`).join("")}</div>`:`<p class="muted small">Personne pour l’instant.</p>`}`:""}`);
+    ${isMember()?`<h3>Inscrit·es (${ins.length}${c.places?"/"+c.places:""})</h3>${ins.length?`<div class="chips">${ins.map(i=>`<span class="chip">${(()=>{const t=`${esc(i.pseudo)}${i.chien?" · 🐾 "+esc(i.chien):""}`;return get("users",i.uid)?`<button class="chip-lnk" data-fiche="${esc(i.uid)}" aria-label="Voir la fiche de ${esc(i.pseudo)}">${t}</button>`:t})()}${canEditCours(c)&&i.uid!==ME.uid?` <button class="x" data-unins="${esc(i.id)}" aria-label="Retirer">×</button>`:""}</span>`).join("")}</div>`:`<p class="muted small">Personne pour l’instant.</p>`}`:""}`);
   const b=(id,f)=>{const e=$("#"+id,s);if(e)e.onclick=f};
   b("reg",async()=>{if(await sInscrire(c)){toast("Inscription enregistrée 🐾");coursSheet(get("cours",c.id));if(rappelOn()&&notifSupported()&&Notification.permission==="default")offerNotif()}});
   b("unreg",async()=>{await seDesinscrire(c);toast("Désinscription enregistrée");coursSheet(get("cours",c.id))});
   b("ics",()=>downloadIcs(c));
   b("editC",()=>editCours(c));
+  $$("[data-fiche]",s).forEach(x=>x.onclick=()=>userSheet(get("users",x.dataset.fiche),["Retour au cours",()=>coursSheet(get("cours",c.id))]));
   $$("[data-unins]",s).forEach(x=>x.onclick=async()=>{await del("inscriptions",x.dataset.unins);coursSheet(get("cours",c.id))});
 }
 function offerNotif(){
