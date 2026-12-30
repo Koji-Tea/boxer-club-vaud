@@ -136,7 +136,16 @@ function comiteHTML(){
     <div class="people">${all("comite").sort(byOrder).map(p=>{const u=isComite()&&p.compte&&get("users",p.compte);
       return`<div class="card com"><div class="person">${avatar(p.nom,p.photo,"lg")}<div class="grow"><b>${esc(p.nom)}</b><span class="role">${esc(p.role)}</span>
       <div class="small">${p.tel?telLink(p.tel)+"<br>":""}${mailLink(p.email)}</div></div>${canWrite("comite")?editBtn("data-com",p.id):""}</div>
-      ${isComite()&&(u||isAdhEdit())?`<div class="adh-foot">${u?`<span class="small">Compte <b>${esc(u.pseudo)}</b></span><label class="role-lab">Rôle ${roleSelect(u)}</label>`:`<span class="small muted">Pas de compte lié : touche ✎ pour choisir son compte et son rôle.</span>`}</div>`:""}</div>`}).join("")}</div>`;
+      ${isComite()&&(u||isAdhEdit())?`<div class="adh-foot">${u?`<span class="small">Compte <b>${esc(u.pseudo)}</b></span><label class="role-lab">Rôle ${roleSelect(u)}</label>`:`<span class="small muted">Pas de compte lié : touche ✎ pour choisir son compte et son rôle.</span>`}</div>`:""}</div>`}).join("")}${comiteAutoHTML()}</div>`;
+}
+// Comptes qui ont un rôle du comité dans l'app sans fiche sur cette page : affichés automatiquement (visibles des membres).
+function comiteAutoHTML(){
+  const lies=new Set(all("comite").map(p=>p.compte).filter(Boolean));
+  return all("users").filter(u=>u.role!=="admin"&&COMITE.includes(u.role)&&!lies.has(u.id))
+    .sort((a,b)=>COMITE.indexOf(a.role)-COMITE.indexOf(b.role)||String(a.pseudo).localeCompare(b.pseudo))
+    .map(u=>`<div class="card com"><div class="person">${avatar(u.pseudo,u.photo,"lg")}<div class="grow"><button class="lnk" data-user="${esc(u.id)}"><b>${esc(u.pseudo)}</b>${u.prenom&&u.prenom!==u.pseudo?" · "+esc(u.prenom):""}</button><span class="role">${esc(ROLES[u.role].l)}</span>
+      </div></div>
+      ${isComite()?`<div class="adh-foot"><span class="small muted">Ajouté automatiquement grâce à son rôle. Touche + pour lui créer une fiche avec photo et contact.</span><label class="role-lab">Rôle ${roleSelect(u)}</label></div>`:""}</div>`).join("");
 }
 // Liste déroulante du rôle d'un compte : admin seulement par l'admin, président·e et caissier·ère par l'admin ou le/la président·e.
 const roleChoices=u=>Object.keys(ROLES).filter(r=>r===u.role||(!ROLES[r].old&&canGiveRole(u.role||"attente",r))).map(r=>[r,ROLES[r].l]);
