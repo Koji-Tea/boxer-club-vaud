@@ -37,6 +37,7 @@ Un nouveau compte est **en attente** : il voit toute la vitrine, mais pas le tch
 | Responsable élevage | Comité : cours et agenda, élevages et portées, cabane. Ne modifie pas la comptabilité ni les adhérents |
 | Responsable de la cabane | Comité : cabane, cours et agenda. Ne modifie pas la comptabilité ni les adhérents |
 | Responsable membres | Comité : adhérents, comptes et cotisations. Ne modifie pas la comptabilité, les cours ni l’agenda |
+| Secrétaire | Comité : mêmes droits qu’un membre du comité (procès-verbaux, convocations, correspondance) |
 | Membre du comité | Comité : voit la comptabilité et la cabane, gère les adhérents. Ne modifie pas la comptabilité, les cours ni l’agenda |
 | Responsable éducation | Comité : crée, modifie et annule les cours, gère les fiches moniteurs et répond aux questions du wiki |
 | Moniteur·rice | Gère l’agenda des cours, les fiches moniteurs et le wiki |
