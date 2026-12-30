@@ -8,6 +8,7 @@ const ROLES={
   resp_elevage:{l:"Responsable élevage",d:"Comité : cours et agenda, élevages et portées, cabane. Ne modifie pas la comptabilité ni les adhérents."},
   resp_cabane:{l:"Responsable de la cabane",d:"Comité : gestion de la cabane, cours et agenda. Ne modifie pas la comptabilité ni les adhérents."},
   resp_membres:{l:"Responsable membres",d:"Comité : adhérents, comptes et cotisations. Ne modifie pas la comptabilité, les cours ni l’agenda."},
+  secretaire:{l:"Secrétaire",d:"Comité : procès-verbaux, convocations et correspondance ; voit la comptabilité et la cabane, gère les adhérents. Ne modifie pas la comptabilité, les cours ni l’agenda."},
   comite:{l:"Membre du comité",d:"Comité : voit la comptabilité et la cabane, gère les adhérents. Ne modifie pas la comptabilité, les cours ni l’agenda."},
   educ:{l:"Responsable éducation",d:"Comité : crée, modifie et annule les cours, gère les moniteurs et répond aux questions du wiki."},
   moniteur:{l:"Moniteur·rice",d:"Gère l’agenda des cours, les fiches moniteurs et le wiki."},
@@ -18,9 +19,9 @@ const ROLES={
 };
 const MEMBERS=Object.keys(ROLES).filter(r=>r!=="attente");
 // Le comité : voit la comptabilité, la cabane, les contacts et les cotisations des adhérents.
-const COMITE=["admin","president","caissier","resp_elevage","resp_cabane","resp_membres","comite","educ"];
+const COMITE=["admin","president","caissier","resp_elevage","resp_cabane","resp_membres","secretaire","comite","educ"];
 const COURS_EDIT=["admin","president","resp_elevage","resp_cabane","educ","moniteur"]; // cours, agenda, moniteurs
-const ADH_EDIT=["admin","president","caissier","resp_membres","comite"];              // comptes et rôles des adhérents
+const ADH_EDIT=["admin","president","caissier","resp_membres","secretaire","comite"];            // comptes et rôles des adhérents
 const COTIS_EDIT=["admin","president","caissier","resp_membres"];                    // coche des cotisations
 const COMPTA_EDIT=["admin","president","caissier"];                                  // comptabilité, factures, notes payées
 // Rôles donnés seulement par l'admin ou le/la président·e (admin : seulement par l'admin).

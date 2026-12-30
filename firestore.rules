@@ -12,12 +12,12 @@ service cloud.firestore {
     function userPath(uid) { return /databases/$(database)/documents/users/$(uid); }
     function setupPath() { return /databases/$(database)/documents/config/setup; }
     function role() { return signedIn() && exists(userPath(me())) ? get(userPath(me())).data.role : 'aucun'; }
-    function allRoles() { return ['admin', 'president', 'caissier', 'resp_elevage', 'resp_cabane', 'resp_membres', 'comite', 'educ', 'moniteur', 'eleveur', 'adherent', 'membre', 'attente']; }
-    function member() { return role() in ['admin', 'president', 'caissier', 'resp_elevage', 'resp_cabane', 'resp_membres', 'comite', 'educ', 'moniteur', 'eleveur', 'adherent', 'membre']; }
+    function allRoles() { return ['admin', 'president', 'caissier', 'resp_elevage', 'resp_cabane', 'resp_membres', 'secretaire', 'comite', 'educ', 'moniteur', 'eleveur', 'adherent', 'membre', 'attente']; }
+    function member() { return role() in ['admin', 'president', 'caissier', 'resp_elevage', 'resp_cabane', 'resp_membres', 'secretaire', 'comite', 'educ', 'moniteur', 'eleveur', 'adherent', 'membre']; }
     // Le comité : voit la comptabilité, la cabane, les contacts et les cotisations.
-    function comite() { return role() in ['admin', 'president', 'caissier', 'resp_elevage', 'resp_cabane', 'resp_membres', 'comite', 'educ']; }
+    function comite() { return role() in ['admin', 'president', 'caissier', 'resp_elevage', 'resp_cabane', 'resp_membres', 'secretaire', 'comite', 'educ']; }
     function coursEdit() { return role() in ['admin', 'president', 'resp_elevage', 'resp_cabane', 'educ', 'moniteur']; }
-    function adhEdit() { return role() in ['admin', 'president', 'caissier', 'resp_membres', 'comite']; }
+    function adhEdit() { return role() in ['admin', 'president', 'caissier', 'resp_membres', 'secretaire', 'comite']; }
     function cotisEdit() { return role() in ['admin', 'president', 'caissier', 'resp_membres']; }
     function comptaEdit() { return role() in ['admin', 'president', 'caissier']; }
     function isAdmin() { return role() == 'admin'; }
